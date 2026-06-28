@@ -1,0 +1,5 @@
+# Windows desktop client — no extra packages needed (uses stdlib only)
+# tkinter ships with Python on Windows
+
+# Web bridge (server-side)
+# pip3 install websockets

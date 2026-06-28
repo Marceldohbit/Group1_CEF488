@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Chat</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0f1117;
+    --bg2:      #1a1d27;
+    --bg3:      #252836;
+    --accent:   #7c6af7;
+    --accent2:  #5b4dd4;
+    --text:     #e2e2e2;
+    --muted:    #7a7f9a;
+    --green:    #4caf82;
+    --red:      #e05c65;
+    --private:  #f0a030;
+    --radius:   12px;
+    --safe-b:   env(safe-area-inset-bottom, 0px);
+  }
+
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+               font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+
+  /* ── Modal overlay ──────────────────────────────────────── */
+  #modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.75);
+    display: flex; align-items: center; justify-content: center; z-index: 100;
+  }
+  #modal {
+    background: var(--bg2); border-radius: var(--radius); padding: 28px 24px;
+    width: min(380px, 92vw); box-shadow: 0 16px 48px rgba(0,0,0,.6);
+  }
+  #modal h2 { font-size: 1.3rem; margin-bottom: 6px; color: var(--accent); }
+  #modal p  { font-size: .82rem; color: var(--muted); margin-bottom: 20px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: .78rem; color: var(--muted); margin-bottom: 5px; }
+  .field input  {
+    width: 100%; padding: 10px 14px; background: var(--bg3);
+    border: 1.5px solid var(--bg3); border-radius: 8px; color: var(--text);
+    font-size: .95rem; outline: none; transition: border-color .2s;
+  }
+  .field input:focus { border-color: var(--accent); }
+  #connect-btn {
+    width: 100%; padding: 12px; background: var(--accent); color: #fff;
+    border: none; border-radius: 8px; font-size: 1rem; font-weight: 600;
+    cursor: pointer; transition: background .2s;
+  }
+  #connect-btn:hover { background: var(--accent2); }
+  #modal-error { color: var(--red); font-size: .82rem; margin-top: 10px; min-height: 18px; }
+
+  /* ── App shell ──────────────────────────────────────────── */
+  #app { display: none; flex-direction: column; height: 100%; }
+  #app.visible { display: flex; }
+
+  /* ── Header ─────────────────────────────────────────────── */
+  #header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; background: var(--bg2);
+    border-bottom: 1px solid var(--bg3); flex-shrink: 0;
+    min-height: 52px;
+  }
+  #room-tag {
+    background: var(--accent); color: #fff; padding: 3px 10px;
+    border-radius: 20px; font-size: .8rem; font-weight: 600; flex-shrink: 0;
+  }
+  #header-nick { color: var(--muted); font-size: .82rem; flex: 1; }
+  #status-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--red); flex-shrink: 0; transition: background .3s;
+  }
+  #status-dot.online { background: var(--green); }
+  #panel-btn {
+    background: none; border: none; color: var(--muted);
+    font-size: 1.3rem; cursor: pointer; padding: 4px 6px; flex-shrink: 0;
+  }
+
+  /* ── Messages ────────────────────────────────────────────── */
+  #messages {
+    flex: 1; overflow-y: auto; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+    scroll-behavior: smooth;
+  }
+  .msg { display: flex; flex-direction: column; max-width: 82%; }
+  .msg.self { align-self: flex-end; align-items: flex-end; }
+  .msg.other { align-self: flex-start; }
+  .msg.system { align-self: center; max-width: 100%; }
+  .msg.private { align-self: flex-start; }
+
+  .bubble {
+    padding: 8px 12px; border-radius: var(--radius);
+    font-size: .9rem; line-height: 1.45; word-break: break-word;
+  }
+  .msg.self   .bubble { background: var(--accent);  color: #fff; border-bottom-right-radius: 4px; }
+  .msg.other  .bubble { background: var(--bg3);                  border-bottom-left-radius: 4px; }
+  .msg.system .bubble { background: transparent; color: var(--muted); font-size: .78rem;
+                        font-style: italic; text-align: center; padding: 2px 0; }
+  .msg.private .bubble { background: #2d2415; border: 1px solid var(--private);
+                          color: var(--private); border-bottom-left-radius: 4px; }
+  .msg.history .bubble { opacity: .75; }
+
+  .meta { font-size: .7rem; color: var(--muted); margin: 2px 4px; }
+
+  /* ── Input bar ───────────────────────────────────────────── */
+  #input-bar {
+    display: flex; gap: 8px; align-items: flex-end;
+    padding: 10px 14px calc(10px + var(--safe-b));
+    background: var(--bg2); border-top: 1px solid var(--bg3); flex-shrink: 0;
+  }
+  #msg-input {
+    flex: 1; padding: 10px 14px; background: var(--bg3);
+    border: 1.5px solid var(--bg3); border-radius: 22px; color: var(--text);
+    font-size: .95rem; resize: none; outline: none;
+    max-height: 120px; overflow-y: auto; line-height: 1.4;
+    transition: border-color .2s;
+  }
+  #msg-input:focus { border-color: var(--accent); }
+  #send-btn {
+    width: 42px; height: 42px; border-radius: 50%; background: var(--accent);
+    border: none; color: #fff; font-size: 1.1rem; cursor: pointer;
+    flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    transition: background .2s;
+  }
+  #send-btn:hover { background: var(--accent2); }
+
+  /* ── Side panel ──────────────────────────────────────────── */
+  #panel {
+    position: fixed; inset: 0 0 0 auto; width: min(260px, 80vw);
+    background: var(--bg2); border-left: 1px solid var(--bg3);
+    transform: translateX(100%); transition: transform .25s ease;
+    z-index: 50; display: flex; flex-direction: column; padding: 16px;
+    gap: 16px; overflow-y: auto;
+  }
+  #panel.open { transform: translateX(0); }
+  #panel-close {
+    align-self: flex-end; background: none; border: none;
+    color: var(--muted); font-size: 1.2rem; cursor: pointer;
+  }
+  .panel-section h3 { font-size: .78rem; text-transform: uppercase;
+                       color: var(--muted); letter-spacing: .08em; margin-bottom: 8px; }
+  .panel-section ul { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .panel-section li {
+    padding: 7px 10px; border-radius: 8px; font-size: .88rem;
+    cursor: pointer; transition: background .15s; display: flex; justify-content: space-between;
+  }
+  .panel-section li:hover { background: var(--bg3); }
+  .panel-section li.active { background: var(--accent); color: #fff; }
+  #panel-overlay {
+    display: none; position: fixed; inset: 0; z-index: 49;
+  }
+  #panel-overlay.show { display: block; }
+
+  /* ── Commands help ───────────────────────────────────────── */
+  #hint { font-size: .72rem; color: var(--muted); padding: 2px 16px 0;
+          flex-shrink: 0; min-height: 18px; }
+
+  /* ── Scrollbar ───────────────────────────────────────────── */
+  #messages::-webkit-scrollbar { width: 4px; }
+  #messages::-webkit-scrollbar-track { background: transparent; }
+  #messages::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<!-- ── Connection modal ──────────────────────────────────────────────── -->
+<div id="modal-overlay">
+  <div id="modal">
+    <h2>&#128172; Chat</h2>
+    <p>Enter your nickname and the server address to connect.</p>
+    <div class="field">
+      <label>Nickname</label>
+      <input id="inp-nick" type="text" placeholder="e.g. Alice" maxlength="63" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>Server (ws://host:9001)</label>
+      <input id="inp-server" type="text" placeholder="ws://192.168.1.10:9001" autocomplete="off">
+    </div>
+    <button id="connect-btn">Connect</button>
+    <div id="modal-error"></div>
+  </div>
+</div>
+
+<!-- ── App ───────────────────────────────────────────────────────────── -->
+<div id="app">
+  <div id="header">
+    <span id="status-dot"></span>
+    <span id="room-tag">#general</span>
+    <span id="header-nick"></span>
+    <button id="panel-btn" title="Users &amp; Rooms">&#9776;</button>
+  </div>
+
+  <div id="hint">
+    /msg &lt;nick&gt; text &nbsp;&#183;&nbsp; /join &lt;room&gt; &nbsp;&#183;&nbsp;
+    /leave &nbsp;&#183;&nbsp; /history &lt;n&gt; &nbsp;&#183;&nbsp;
+    /users &nbsp;&#183;&nbsp; /rooms &nbsp;&#183;&nbsp; /nick &lt;name&gt;
+  </div>
+
+  <div id="messages"></div>
+
+  <div id="input-bar">
+    <textarea id="msg-input" rows="1" placeholder="Message..."></textarea>
+    <button id="send-btn">&#10148;</button>
+  </div>
+</div>
+
+<!-- ── Side panel ────────────────────────────────────────────────────── -->
+<div id="panel-overlay"></div>
+<div id="panel">
+  <button id="panel-close">&#10005;</button>
+  <div class="panel-section" id="sec-rooms">
+    <h3>Rooms</h3>
+    <ul id="room-list"></ul>
+  </div>
+  <div class="panel-section" id="sec-users">
+    <h3>Users in this room</h3>
+    <ul id="user-list"></ul>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ── State ────────────────────────────────────────────────────────────
+let ws       = null;
+let myNick   = "";
+let myRoom   = "general";
+
+// ── DOM refs ─────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const modalOverlay = $("modal-overlay");
+const app          = $("app");
+const statusDot    = $("status-dot");
+const roomTag      = $("room-tag");
+const headerNick   = $("header-nick");
+const messages     = $("messages");
+const msgInput     = $("msg-input");
+const sendBtn      = $("send-btn");
+const panel        = $("panel");
+const panelOverlay = $("panel-overlay");
+const roomList     = $("room-list");
+const userList     = $("user-list");
+const modalError   = $("modal-error");
+
+// ── Connection ────────────────────────────────────────────────────────
+$("connect-btn").addEventListener("click", () => {
+  const nick   = $("inp-nick").value.trim();
+  const server = $("inp-server").value.trim();
+  if (!nick)   { showModalErr("Enter a nickname"); return; }
+  if (!server) { showModalErr("Enter server address"); return; }
+  if (!server.startsWith("ws://") && !server.startsWith("wss://")) {
+    showModalErr("Address must start with ws:// or wss://"); return;
+  }
+  myNick = nick;
+  connect(server, nick);
+});
+
+[$("inp-nick"), $("inp-server")].forEach(el =>
+  el.addEventListener("keydown", e => { if (e.key === "Enter") $("connect-btn").click(); })
+);
+
+function showModalErr(msg) { modalError.textContent = msg; }
+
+function connect(url, nick) {
+  showModalErr("Connecting…");
+  try { ws = new WebSocket(url); } catch (e) { showModalErr("Invalid URL"); return; }
+
+  ws.addEventListener("open", () => {
+    sendRaw("NICK " + nick);
+  });
+
+  ws.addEventListener("message", e => handleServerMsg(e.data));
+
+  ws.addEventListener("close", () => {
+    statusDot.classList.remove("online");
+    addSystem("Disconnected from server.");
+  });
+
+  ws.addEventListener("error", () => {
+    showModalErr("Connection failed. Check address and try again.");
+    ws = null;
+  });
+}
+
+function sendRaw(text) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(text);
+}
+
+// ── Server message parser ────────────────────────────────────────────
+function handleServerMsg(raw) {
+  const sp1  = raw.indexOf(" ");
+  const cmd  = sp1 < 0 ? raw : raw.slice(0, sp1);
+  const rest = sp1 < 0 ? "" : raw.slice(sp1 + 1);
+
+  switch (cmd) {
+    case "OK": {
+      // First OK after connect -> reveal app
+      if (modalOverlay.style.display !== "none" && !app.classList.contains("visible")) {
+        modalOverlay.style.display = "none";
+        app.classList.add("visible");
+        statusDot.classList.add("online");
+        headerNick.textContent = myNick;
+        addSystem("Connected as " + myNick + " • #" + myRoom);
+        // Fetch initial room list and user list
+        sendRaw("ROOMS");
+        sendRaw("USERS");
+        sendRaw("HISTORY 30");
+      }
+      break;
+    }
+
+    case "ERROR":
+      if (modalOverlay.style.display !== "none") {
+        showModalErr(rest);
+      } else {
+        addSystem("⚠ " + rest, "error");
+      }
+      break;
+
+    case "BROADCAST": {
+      const [nick, room, ...parts] = rest.split("|");
+      const text = parts.join("|");
+      const isSelf = nick === myNick;
+      addMsg(nick, text, isSelf ? "self" : "other", room);
+      break;
+    }
+
+    case "PRIVATE": {
+      const [from, ...parts] = rest.split("|");
+      const text = parts.join("|");
+      addPrivate(from, text, false);
+      break;
+    }
+
+    case "PRIVATE_SENT": {
+      const [to, ...parts] = rest.split("|");
+      const text = parts.join("|");
+      addPrivate(to, text, true);
+      break;
+    }
+
+    case "SYSTEM":
+      addSystem(rest);
+      // If our room changed, update the header
+      const joinMatch = rest.match(/joined #(\S+)/);
+      if (joinMatch && rest.includes(myNick)) {
+        myRoom = joinMatch[1];
+        roomTag.textContent = "#" + myRoom;
+        sendRaw("ROOMS");
+        sendRaw("USERS");
+      }
+      break;
+
+    case "HISTORY": {
+      const [nick, ts, room, ...parts] = rest.split("|");
+      const text = parts.join("|");
+      const d = new Date(parseInt(ts) * 1000);
+      addHistoryMsg(nick, text, d, room);
+      break;
+    }
+
+    case "USERLIST":
+      renderUserList(rest.split(",").filter(Boolean));
+      break;
+
+    case "ROOMLIST":
+      renderRoomList(rest.split(",").filter(Boolean));
+      break;
+
+    default:
+      // Ignore unknown
+  }
+}
+
+// ── Send ─────────────────────────────────────────────────────────────
+function sendMessage() {
+  const raw = msgInput.value.trim();
+  if (!raw || !ws) return;
+  msgInput.value = "";
+  autoResize();
+
+  if (raw.startsWith("/")) {
+    handleSlashCommand(raw);
+  } else {
+    sendRaw("MSG " + raw);
+  }
+}
+
+function handleSlashCommand(raw) {
+  const parts = raw.slice(1).split(" ");
+  const cmd   = parts[0].toLowerCase();
+
+  switch (cmd) {
+    case "msg":
+    case "privmsg": {
+      if (parts.length < 3) { addSystem("Usage: /msg <nick> <text>"); return; }
+      const to   = parts[1];
+      const text = parts.slice(2).join(" ");
+      sendRaw("PRIVMSG " + to + " " + text);
+      break;
+    }
+    case "join":
+      if (parts.length < 2) { addSystem("Usage: /join <room>"); return; }
+      sendRaw("JOIN " + parts[1]);
+      break;
+    case "leave":
+      sendRaw("LEAVE");
+      break;
+    case "history": {
+      const n = parseInt(parts[1]) || 50;
+      sendRaw("HISTORY " + n);
+      addSystem("Loading last " + n + " messages…");
+      break;
+    }
+    case "users":
+      sendRaw("USERS");
+      break;
+    case "rooms":
+      sendRaw("ROOMS");
+      break;
+    case "nick":
+      if (parts.length < 2) { addSystem("Usage: /nick <name>"); return; }
+      myNick = parts[1];
+      headerNick.textContent = myNick;
+      sendRaw("NICK " + parts[1]);
+      break;
+    case "quit":
+      sendRaw("QUIT");
+      ws.close();
+      break;
+    default:
+      addSystem("Unknown command: /" + cmd);
+  }
+}
+
+// ── Render helpers ────────────────────────────────────────────────────
+function addMsg(nick, text, type, room) {
+  const el = document.createElement("div");
+  el.className = "msg " + type;
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  if (type !== "self") meta.textContent = nick;
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = text;
+
+  if (type === "self") { el.appendChild(bubble); el.appendChild(meta); }
+  else                 { el.appendChild(meta);   el.appendChild(bubble); }
+
+  appendMsg(el);
+}
+
+function addHistoryMsg(nick, text, date, room) {
+  const el = document.createElement("div");
+  el.className = "msg other history";
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = nick + " · " + date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
+                     + " · #" + room;
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = text;
+
+  el.appendChild(meta);
+  el.appendChild(bubble);
+  appendMsg(el);
+}
+
+function addSystem(text) {
+  const el = document.createElement("div");
+  el.className = "msg system";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = text;
+  el.appendChild(bubble);
+  appendMsg(el);
+}
+
+function addPrivate(other, text, sent) {
+  const el = document.createElement("div");
+  el.className = "msg private";
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = sent ? ("→ " + other) : ("🔒 " + other);
+  meta.style.color = "var(--private)";
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = text;
+
+  el.appendChild(meta);
+  el.appendChild(bubble);
+  appendMsg(el);
+}
+
+function appendMsg(el) {
+  const atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
+  messages.appendChild(el);
+  if (atBottom) messages.scrollTop = messages.scrollHeight;
+}
+
+function renderUserList(users) {
+  userList.innerHTML = "";
+  users.forEach(u => {
+    const li = document.createElement("li");
+    li.textContent = u;
+    if (u === myNick) li.style.color = "var(--accent)";
+    li.addEventListener("click", () => {
+      if (u !== myNick) {
+        msgInput.value = "/msg " + u + " ";
+        msgInput.focus();
+        closePanel();
+      }
+    });
+    userList.appendChild(li);
+  });
+}
+
+function renderRoomList(rooms) {
+  roomList.innerHTML = "";
+  rooms.forEach(r => {
+    const li = document.createElement("li");
+    li.textContent = "#" + r;
+    if (r === myRoom) li.classList.add("active");
+    li.addEventListener("click", () => {
+      if (r !== myRoom) sendRaw("JOIN " + r);
+      closePanel();
+    });
+    roomList.appendChild(li);
+  });
+}
+
+// ── Panel ─────────────────────────────────────────────────────────────
+$("panel-btn").addEventListener("click", () => {
+  panel.classList.add("open");
+  panelOverlay.classList.add("show");
+  sendRaw("USERS");
+  sendRaw("ROOMS");
+});
+$("panel-close").addEventListener("click", closePanel);
+panelOverlay.addEventListener("click", closePanel);
+function closePanel() {
+  panel.classList.remove("open");
+  panelOverlay.classList.remove("show");
+}
+
+// ── Input auto-resize ────────────────────────────────────────────────
+function autoResize() {
+  msgInput.style.height = "auto";
+  msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + "px";
+}
+msgInput.addEventListener("input", autoResize);
+msgInput.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+sendBtn.addEventListener("click", sendMessage);
+
+// ── Pre-fill server from URL param ────────────────────────────────────
+(function () {
+  const p = new URLSearchParams(location.search);
+  if (p.get("server")) $("inp-server").value = p.get("server");
+  if (p.get("nick"))   $("inp-nick").value   = p.get("nick");
+})();
+</script>
+</body>
+</html>
